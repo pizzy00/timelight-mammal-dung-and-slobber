@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+.vs/
+*.user
+*.suo
+tests/bin/
+tests/obj/
+animal_dung_config.json
