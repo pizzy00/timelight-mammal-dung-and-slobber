@@ -108,10 +108,10 @@ namespace TimeLightAnimalDung
         [Setting("Sweat hide darkening", Hint = "How strongly sweaty hide patches darken relative to dry skin", Min = 0.0, Max = 1.5, Step = 0.05, SubGroup = "Muscle & Body Sweat")]
         public float SweatDarkening { get; set; } = 0.85f;
 
-        [Setting("Dynamic sound effects enabled", Hint = "Enable live 3D procedural slobber, dung drop, and buzzing fly audio", SubGroup = "Sound Effects")]
+        [Setting("Dynamic sound effects enabled", Hint = "Enable live 3D procedural mouth slobber and buzzing fly audio", SubGroup = "Sound Effects")]
         public bool SoundEffectsEnabled { get; set; } = true;
 
-        [Setting("Sound effects volume", Hint = "Master volume multiplier for procedural slobber, dung drop, and fly audio", Min = 0.0, Max = 2.0, Step = 0.05, SubGroup = "Sound Effects")]
+        [Setting("Sound effects volume", Hint = "Master volume multiplier for procedural slobber and buzzing fly audio", Min = 0.0, Max = 2.0, Step = 0.05, SubGroup = "Sound Effects")]
         public float SoundVolume { get; set; } = 1.0f;
     }
 

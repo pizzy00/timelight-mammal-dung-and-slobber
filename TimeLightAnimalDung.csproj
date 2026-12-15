@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    TimeLight Mammal Dung and Slobber 1.0.0: GPU shader mouth slobber, muscle body sweat,
+    TimeLight Mammal Dung and Slobber 1.0.2: GPU shader mouth slobber, muscle body sweat,
     species-shaped dung piles with Kenshi diet-driven multi-color palettes and flies, and live 3D
     procedural SFX for Garru, Bonedog, Bull, Goat, Gorillo, and Landbat on MeitouClient >= 0.26.0.
     Uses only official MeitouClient Code-Mod API 4 hooks (no Harmony patches).
@@ -11,7 +11,7 @@
     <OutputType>Library</OutputType>
     <AssemblyName>TimeLightAnimalDung</AssemblyName>
     <RootNamespace>TimeLightAnimalDung</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.2</Version>
     <Product>TimeLight Mammal Dung and Slobber [MeitouClient Only]</Product>
     <AssemblyTitle>TimeLight Mammal Dung and Slobber [MeitouClient Only]</AssemblyTitle>
     <Description>Multi-mammal GPU shader mouth slobber, muscle body sweat, species-shaped dung piles with diet-driven colors and flies, and live 3D procedural SFX for MeitouClient</Description>

@@ -32,8 +32,10 @@ live 3D procedural audio to all Kenshi mammals:
   - Bloodrum / Grog / Sake / Hashish -> deep burgundy-plum
   - Ashlands grit -> smoky soot charcoal
   - Gohan / Foodcube / Ration Pack -> golden-ochre
-- Live 3D Procedural Audio: Species pitch-scaled mouth slobber, exit pops, splats,
-  and buzzing desert flies via MeitouClient Streams API 4.
+- Live 3D Procedural Audio: Species pitch-scaled mouth slobber and buzzing
+  desert flies via MeitouClient Streams API 4 (pooping itself is silent).
+- Healthy Animal Filter: Dead, knocked-out, unconscious, coma, playing-dead,
+  or ragdolled animals never poop, drool, or sweat.
 
 In-Game Controls
 ----------------

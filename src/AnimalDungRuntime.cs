@@ -502,7 +502,15 @@ namespace TimeLightAnimalDung
 
                     detected++;
                     ActiveAnimalIds[c.Id] = 1;
-                    if (c.Body.HasValue && c.Body.Value.Dead) continue;
+                    if (IsAnimalDeadOrKnockedOut(c))
+                    {
+                        if (Tracked.TryGetValue(c.Id, out var koState))
+                        {
+                            koState.LastSeenFrame = _frameCounter;
+                            koState.NextDumpSimTime = -1.0;
+                        }
+                        continue;
+                    }
 
                     float distSq = Vector3.DistanceSquared(c.Position, camEye);
                     if (distSq > maxDistSq) continue;
@@ -667,7 +675,7 @@ namespace TimeLightAnimalDung
                         }
                     }
 
-                    if (cfg.DungEnabled && !c.Down && !c.Asleep && c.CarriedBy.IsNone)
+                    if (cfg.DungEnabled && CanAnimalDung(c))
                     {
                         float yaw = float.IsFinite(c.DrawYaw) ? c.DrawYaw : c.Yaw;
                         if (state.NextDumpSimTime < 0.0)
@@ -1290,9 +1298,36 @@ namespace TimeLightAnimalDung
                 SpawnSimTime = _simTimeAccum,
                 LifetimeSec = Math.Clamp(cfg.DungLifetimeSec, 30f, 3600f),
             });
-
-            AnimalSoundEngine.TriggerDump(groundPos, dropOrig, visualScale, seed, cand.AudioPitch);
         }
+
+        private static bool IsAnimalDeadOrKnockedOut(CharacterSnapshot c)
+        {
+            var body = c.Body;
+            return AnimalSalivaMath.IsDeadOrKnockedOutState(
+                hasFlies: c.HasFlies,
+                down: c.Down,
+                standing: c.Standing,
+                hasRagdoll: c.Ragdoll != null,
+                isCarried: !c.CarriedBy.IsNone,
+                hasBody: body.HasValue,
+                bodyDead: body.HasValue && body.Value.Dead,
+                bodyUnconscious: body.HasValue && body.Value.Unconscious,
+                bodyComa: body.HasValue && body.Value.Coma,
+                bodyPlayingDead: body.HasValue && body.Value.PlayingDead,
+                bodyKoTimer: body.HasValue ? body.Value.KoTimer : 0f,
+                bodyBeingEaten: body.HasValue && body.Value.BeingEaten);
+        }
+
+        private static bool CanAnimalDung(CharacterSnapshot c) =>
+            AnimalSalivaMath.CanAnimalDungState(
+                deadOrKo: IsAnimalDeadOrKnockedOut(c),
+                down: c.Down,
+                conscious: c.Conscious,
+                standing: c.Standing,
+                asleep: c.Asleep,
+                inBed: c.InBed,
+                imprisoned: c.Imprisoned,
+                isCarried: !c.CarriedBy.IsNone);
 
         private static EffectAnchor BuildFlyAnchor(DungPile p) =>
             EffectAnchor.At(p.GroundPos + new Vector3(0f, p.Height * 0.95f, 0f))

@@ -2,7 +2,7 @@
 
 > **MeitouClient Only:** Requires **MeitouClient >= 0.26.0** ([VlcekM/MeitouClient](https://github.com/VlcekM/MeitouClient)). This is a pure C# code mod using official MeitouClient API 4 hooks, custom Vulkan PostPass shaders, and `ModContext.Streams` audio. It does **not** run in stock Kenshi or RE_Kenshi.
 
-Multi-mammal GPU shader mouth saliva, muscle body sweat, species-shaped dung piles with **Kenshi food diet-based multi-color palettes** and buzzing desert flies, and live 3D procedural OpenAL sound effects for Kenshi mammals.
+Multi-mammal GPU shader mouth saliva, muscle body sweat, species-shaped dung piles with **Kenshi food diet-based multi-color palettes** and buzzing desert flies, and live 3D procedural OpenAL mouth slobber and fly sound effects for Kenshi mammals (pooping is silent, and dead or knocked-out animals never poop, drool, or sweat).
 
 ## Supported Mammals & Dung Shapes
 

@@ -100,7 +100,7 @@ namespace TimeLightAnimalDung
 
     internal static class AnimalDungConfig
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.0.2";
         public const string ConfigFileName = "animal_dung_config.json";
         public static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 

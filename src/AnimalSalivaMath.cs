@@ -343,5 +343,39 @@ namespace TimeLightAnimalDung
                 swayVel *= 0.5f;
             }
         }
+
+        public static bool IsDeadOrKnockedOutState(
+            bool hasFlies,
+            bool down,
+            bool standing,
+            bool hasRagdoll,
+            bool isCarried,
+            bool hasBody,
+            bool bodyDead,
+            bool bodyUnconscious,
+            bool bodyComa,
+            bool bodyPlayingDead,
+            float bodyKoTimer,
+            bool bodyBeingEaten)
+        {
+            if (hasFlies || !standing || hasRagdoll) return true;
+            if (down && !isCarried) return true;
+            if (hasBody && (bodyDead || bodyUnconscious || bodyComa || bodyPlayingDead || bodyKoTimer > 0f || bodyBeingEaten))
+                return true;
+            return false;
+        }
+
+        public static bool CanAnimalDungState(
+            bool deadOrKo,
+            bool down,
+            bool conscious,
+            bool standing,
+            bool asleep,
+            bool inBed,
+            bool imprisoned,
+            bool isCarried)
+        {
+            return !deadOrKo && !down && conscious && standing && !asleep && !inBed && !imprisoned && !isCarried;
+        }
     }
 }

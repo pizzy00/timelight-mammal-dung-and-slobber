@@ -14,17 +14,8 @@ namespace TimeLightAnimalDung
     {
         public const int SampleRate = AnimalAudioSpec.SampleRate;
         private const float SlobberReach = 55.0f;
-        private const float DumpReach = 92.0f;
         private const float FliesReach = 62.0f;
         private const int MaxFlyStreams = 2;
-
-        private sealed class DumpSlot
-        {
-            public AnimalDumpStream Stream;
-            public ModStream Handle;
-            public Vector3 GroundPos;
-            public float RemainingSec;
-        }
 
         private sealed class FlySlot
         {
@@ -80,7 +71,6 @@ namespace TimeLightAnimalDung
                 bool hasMouth,
                 Vector3 mouthPos,
                 AnimalSlobberStream mouthStream,
-                List<DumpSlot> dumps,
                 List<FlySlot> flies,
                 float masterVol)
             {
@@ -117,15 +107,6 @@ namespace TimeLightAnimalDung
                 if (hasMouth && mouthStream != null)
                 {
                     MixSpatial(mouthStream, mouthPos, SlobberReach, 1.05f, camEye, camRight, frames, left, right);
-                }
-
-                for (int i = 0; i < dumps.Count; i++)
-                {
-                    var d = dumps[i];
-                    if (d.Stream != null && d.RemainingSec > 0f)
-                    {
-                        MixSpatial(d.Stream, d.GroundPos, DumpReach, 1.15f, camEye, camRight, frames, left, right);
-                    }
                 }
 
                 for (int i = 0; i < flies.Count; i++)
@@ -223,8 +204,6 @@ namespace TimeLightAnimalDung
         private static bool _hasNearestMouth;
         private static Vector3 _nearestMouthPos;
 
-        private static readonly List<DumpSlot> LiveDumps = new(8);
-        private static readonly List<DumpSlot> TapDumps = new(8);
         private static readonly List<FlySlot> LiveFlies = new(MaxFlyStreams);
         private static readonly List<FlySlot> TapFlies = new(MaxFlyStreams);
 
@@ -237,10 +216,6 @@ namespace TimeLightAnimalDung
             {
                 int count = 0;
                 if (_slobberHandle != null && _slobberHandle.Alive) count++;
-                for (int i = 0; i < LiveDumps.Count; i++)
-                {
-                    if (LiveDumps[i].Handle != null && LiveDumps[i].Handle.Alive) count++;
-                }
                 for (int i = 0; i < LiveFlies.Count; i++)
                 {
                     if (LiveFlies[i].Handle != null && LiveFlies[i].Handle.Alive) count++;
@@ -267,7 +242,6 @@ namespace TimeLightAnimalDung
                         _wavRecorder.Finish();
                         _wavRecorder = null;
                     }
-                    TapDumps.Clear();
                     TapFlies.Clear();
                     _tapSlobber = new AnimalSlobberStream(seed: 1337u);
                     _wavRecorder = new WavRecorder(path.Trim());
@@ -290,7 +264,6 @@ namespace TimeLightAnimalDung
                 long bytes = _wavRecorder.Finish();
                 _wavRecorder = null;
                 _tapSlobber = null;
-                TapDumps.Clear();
                 TapFlies.Clear();
                 return (true, p, bytes);
             }
@@ -298,44 +271,8 @@ namespace TimeLightAnimalDung
 
         public static void TriggerDump(Vector3 groundPos, Vector3 dropOrigin, float scale, float seed, float pitch = 1.0f)
         {
-            var cfg = AnimalDungConfig.Current;
-            if (!cfg.On || !cfg.DungEnabled || !cfg.SoundEffectsEnabled || cfg.SoundVolume <= 0.01f) return;
-
-            float clampedScale = Math.Clamp(scale, 0.25f, 3.0f);
-            float dropHeight = MathF.Max(dropOrigin.Y - groundPos.Y, 3.0f * clampedScale);
-            uint s = (uint)(Math.Abs(seed * 10000f) + 71f);
-
-            var liveStream = new AnimalDumpStream(dropHeight, clampedScale, s, pitch);
-            liveStream.SetState(false, cfg.SoundVolume);
-            ModStream handle = null;
-            try
-            {
-                handle = _context?.Streams.Play(liveStream, SampleRate, groundPos, -1.5f, DumpReach);
-            }
-            catch { }
-
-            LiveDumps.Add(new DumpSlot
-            {
-                Stream = liveStream,
-                Handle = handle,
-                GroundPos = groundPos,
-                RemainingSec = AnimalDumpStream.TotalDurationSec + 0.2f,
-            });
-
-            lock (TapLock)
-            {
-                if (_wavRecorder != null)
-                {
-                    var tapStream = new AnimalDumpStream(dropHeight, clampedScale, s, pitch);
-                    tapStream.SetState(false, cfg.SoundVolume);
-                    TapDumps.Add(new DumpSlot
-                    {
-                        Stream = tapStream,
-                        GroundPos = groundPos,
-                        RemainingSec = AnimalDumpStream.TotalDurationSec + 0.2f,
-                    });
-                }
-            }
+            // Pooping is intentionally silent; slobber and buzzing flies provide the ambient 3D audio.
+            return;
         }
 
         internal static void Update(
@@ -425,21 +362,6 @@ namespace TimeLightAnimalDung
                 }
             }
 
-            for (int i = LiveDumps.Count - 1; i >= 0; i--)
-            {
-                var d = LiveDumps[i];
-                d.Stream.SetState(paused, vol);
-                if (!paused) d.RemainingSec -= realDt;
-                if (d.RemainingSec <= 0f || (d.Handle != null && !d.Handle.Alive))
-                {
-                    if (d.Handle != null && d.Handle.Alive)
-                    {
-                        try { _context?.Streams.Stop(d.Handle, 0.25f); } catch { }
-                    }
-                    LiveDumps.RemoveAt(i);
-                }
-            }
-
             UpdateFliesStreams(cfg, paused, vol, camEye, piles, simTimeAccum);
 
             lock (TapLock)
@@ -453,14 +375,6 @@ namespace TimeLightAnimalDung
                     else
                     {
                         _tapSlobber?.SetFrameState(_hasNearestMouth, false, vol, jawDelta, mouthActivity, cfg.WetnessStrength, mouthPitch);
-                        for (int i = TapDumps.Count - 1; i >= 0; i--)
-                        {
-                            var td = TapDumps[i];
-                            td.Stream.SetState(false, vol);
-                            td.RemainingSec -= realDt;
-                            if (td.RemainingSec <= -0.1f) TapDumps.RemoveAt(i);
-                        }
-
                         SyncTapFlies(cfg, vol, camEye, piles, simTimeAccum);
                         _wavRecorder.MixFrame(
                             realDt,
@@ -469,7 +383,6 @@ namespace TimeLightAnimalDung
                             _hasNearestMouth,
                             _nearestMouthPos,
                             _tapSlobber,
-                            TapDumps,
                             TapFlies,
                             vol);
                     }
@@ -635,15 +548,6 @@ namespace TimeLightAnimalDung
             _slobberStream = null;
             _hasNearestMouth = false;
             _prevNearestJawGap = -1f;
-
-            for (int i = 0; i < LiveDumps.Count; i++)
-            {
-                if (LiveDumps[i].Handle != null && LiveDumps[i].Handle.Alive)
-                {
-                    try { _context?.Streams.Stop(LiveDumps[i].Handle, 0.2f); } catch { }
-                }
-            }
-            LiveDumps.Clear();
 
             for (int i = 0; i < LiveFlies.Count; i++)
             {

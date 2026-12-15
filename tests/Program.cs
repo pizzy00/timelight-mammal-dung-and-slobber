@@ -174,6 +174,28 @@ internal static class Program
 
         string meitouJson = File.ReadAllText(Path.Combine(root, "package\\meitou.json"));
         Check(meitouJson.Contains("\"TimeLight Mammal Dung and Slobber\"") && meitouJson.Contains("TimeLightAnimalDung.dll"), "meitou.json title & unique DLL match");
+
+        string runtimeSrc = File.ReadAllText(Path.Combine(root, "src\\AnimalDungRuntime.cs"));
+        Check(!runtimeSrc.Contains("AnimalSoundEngine.TriggerDump"), "SpawnDungPile never triggers pooping audio");
+        string soundSrc = File.ReadAllText(Path.Combine(root, "src\\AnimalSoundEngine.cs"));
+        Match trigMatch = Regex.Match(soundSrc, @"TriggerDump\([^)]*\)\s*\{[^}]*\}");
+        Check(trigMatch.Success && !trigMatch.Value.Contains("AnimalDumpStream"), "TriggerDump is a silent no-op");
+
+        Check(!AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, false, false, false, 0f, false), "Standing healthy animal is alive");
+        Check(AnimalSalivaMath.CanAnimalDungState(false, false, true, true, false, false, false, false), "Standing conscious awake animal can dung");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, true, false, false, false, 0f, false), "Dead body blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, true, false, false, 0f, false), "Unconscious KO body blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, false, true, false, 0f, false), "Recovery coma blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, false, false, true, 0f, false), "Playing dead blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, false, false, false, 12f, false), "KO timer > 0 blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, false, false, false, true, false, false, false, false, 0f, false), "Not standing blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, true, false, true, false, false, false, false, 0f, false), "Ragdolled body blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(true, false, true, false, false, false, false, false, false, false, 0f, false), "Corpse with flies blocked");
+        Check(AnimalSalivaMath.IsDeadOrKnockedOutState(false, true, true, false, false, true, false, false, false, false, 0f, false), "Downed uncarried animal blocked");
+        Check(!AnimalSalivaMath.CanAnimalDungState(false, true, false, false, false, false, false, true), "Carried downed animal cannot dung");
+        Check(!AnimalSalivaMath.CanAnimalDungState(false, false, true, true, true, false, false, false), "Asleep animal cannot dung");
+        Check(!AnimalSalivaMath.CanAnimalDungState(false, false, true, true, false, true, false, false), "Animal in bed cannot dung");
+        Check(!AnimalSalivaMath.CanAnimalDungState(false, false, true, true, false, false, true, false), "Imprisoned animal cannot dung");
     }
 
     private static void TestProceduralAudioStreams()
