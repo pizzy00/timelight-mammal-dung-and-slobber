@@ -22,7 +22,8 @@ namespace TimeLightAnimalDung
             float fovRad,
             float aspect,
             out Vector2 uv,
-            out float viewZ)
+            out float viewZ,
+            Vector4 eyeSlopes = default)
         {
             uv = Vector2.Zero;
             viewZ = 0f;
@@ -46,8 +47,15 @@ namespace TimeLightAnimalDung
             if (tanY <= 1e-5f || tanX <= 1e-5f)
                 return false;
 
-            float ndcX = Vector3.Dot(rel, right) / (viewZ * tanX);
-            float ndcY = Vector3.Dot(rel, up) / (viewZ * tanY);
+            Vector2 shift = Vector2.Zero;
+            if (eyeSlopes.Y > eyeSlopes.X && eyeSlopes.W > eyeSlopes.Z)
+            {
+                tanX = (eyeSlopes.Y - eyeSlopes.X) * 0.5f;
+                tanY = (eyeSlopes.W - eyeSlopes.Z) * 0.5f;
+                shift = new Vector2(eyeSlopes.X + tanX, eyeSlopes.Z + tanY);
+            }
+            float ndcX = (Vector3.Dot(rel, right) / viewZ - shift.X) / tanX;
+            float ndcY = (Vector3.Dot(rel, up) / viewZ - shift.Y) / tanY;
             if (!float.IsFinite(ndcX) || !float.IsFinite(ndcY))
                 return false;
 
@@ -70,7 +78,7 @@ namespace TimeLightAnimalDung
             float fovRad,
             float aspect,
             bool topDown,
-            out Vector4 boxUv)
+            out Vector4 boxUv, Vector4 eyeSlopes = default)
         {
             boxUv = Vector4.Zero;
             float tanY = MathF.Tan(fovRad * 0.5f);
@@ -101,7 +109,7 @@ namespace TimeLightAnimalDung
 
             for (int i = 0; i < pts.Length; i++)
             {
-                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz))
+                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz, eyeSlopes))
                     continue;
                 if (topDown) uv.Y = 1f - uv.Y;
                 if (uv.X < minU) minU = uv.X;
@@ -145,7 +153,7 @@ namespace TimeLightAnimalDung
             float fovRad,
             float aspect,
             bool topDown,
-            out Vector4 boxUv)
+            out Vector4 boxUv, Vector4 eyeSlopes = default)
         {
             boxUv = Vector4.Zero;
             float tanY = MathF.Tan(fovRad * 0.5f);
@@ -177,7 +185,7 @@ namespace TimeLightAnimalDung
 
             for (int i = 0; i < pts.Length; i++)
             {
-                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz))
+                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz, eyeSlopes))
                     continue;
                 if (topDown) uv.Y = 1f - uv.Y;
                 if (uv.X < minU) minU = uv.X;
@@ -219,7 +227,7 @@ namespace TimeLightAnimalDung
             float fovRad,
             float aspect,
             bool topDown,
-            out Vector4 boxUv)
+            out Vector4 boxUv, Vector4 eyeSlopes = default)
         {
             boxUv = Vector4.Zero;
             float tanY = MathF.Tan(fovRad * 0.5f);
@@ -252,7 +260,7 @@ namespace TimeLightAnimalDung
 
             for (int i = 0; i < pts.Length; i++)
             {
-                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz))
+                if (!ProjectWorldToUv(pts[i], eye, viewRot, fovRad, aspect, out var uv, out float vz, eyeSlopes))
                     continue;
                 if (topDown) uv.Y = 1f - uv.Y;
                 if (uv.X < minU) minU = uv.X;

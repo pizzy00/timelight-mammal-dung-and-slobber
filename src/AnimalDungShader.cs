@@ -31,6 +31,7 @@ namespace TimeLightAnimalDung
                 uniform float uTime;
 
                 uniform vec4 uCamEye;      // xyz eye, w = tanX
+                uniform vec4 uRayShift;
                 uniform vec4 uCamRight;    // xyz right, w = topDown (0 or 1)
                 uniform vec4 uCamUp;       // xyz up, w = tanY
                 uniform vec4 uCamBack;     // xyz back, w = aspect
@@ -61,7 +62,7 @@ namespace TimeLightAnimalDung
             }
 
             sb.Append(PostPass.DepthGlsl).Append('\n');
-            sb.Append(PostPass.NormalGlsl).Append('\n');
+            AnimalVrSurface.AppendNormals(sb, false);
 
             sb.Append("""
                 void getLight(int idx, out vec4 pos, out vec4 col)
@@ -404,7 +405,7 @@ namespace TimeLightAnimalDung
                     float tanY = uCamUp.w;
 
                     vec3 ro = uCamEye.xyz;
-                    vec3 rd = normalize(uCamRight.xyz * (ndcX * tanX) + uCamUp.xyz * (ndcY * tanY) - uCamBack.xyz);
+                    vec3 rd = normalize(uCamRight.xyz * (ndcX * tanX + uRayShift.x) + uCamUp.xyz * (ndcY * tanY + uRayShift.y) - uCamBack.xyz);
                     vec3 vDir = -rd;
                     float fwdCos = max(dot(rd, -uCamBack.xyz), 1e-4);
 
@@ -505,16 +506,20 @@ namespace TimeLightAnimalDung
                                 float ang = float(b) * 2.15 + seed * 3.1;
                                 float curY = dOrig.y - 0.5 * 58.0 * tFall * tFall;
                                 float landY = gPos.y + 0.30 * pileH;
-                                if (curY <= landY) continue;
-
                                 float fallDur = sqrt(max(2.0 * (dOrig.y - landY) / 58.0, 0.08));
+                                float landed = max(0.0, tFall - fallDur);
+                                if (landed > 0.29) continue;
+                                float bounce = sin(landed * 10.83);
+                                curY = max(curY, landY) + 0.28 * pScale * bounce;
                                 float fallFrac = clamp(tFall / max(fallDur, 0.15), 0.0, 1.0);
                                 vec2 offXZ = vec2(cos(ang), sin(ang)) * (0.58 * pScale);
-                                vec2 trailXZ = mix(dOrig.xz, gPos.xz, fallFrac) + offXZ * fallFrac;
+                                vec2 trailXZ = mix(dOrig.xz, gPos.xz, fallFrac) + offXZ * (fallFrac + landed * 2.2);
 
                                 float extrude = mix(0.52, 1.0, smoothstep(0.0, 0.14, tFall));
                                 vec3 bCenter = vec3(trailXZ.x, curY, trailXZ.y);
-                                vec3 bRad = vec3(0.54, 0.80, 0.54) * pScale * extrude;
+                                float squash = smoothstep(0.0, 0.048, landed) * (1.0 - 0.53 * bounce);
+                                vec3 bRad = mix(vec3(0.54, 0.80, 0.54),vec3(0.69, 0.49, 0.68),squash)
+                                    * pScale * extrude * (1.0 - smoothstep(0.18, 0.29, landed));
                                 float tB;
                                 vec3 nB;
                                 if (intersectEllipsoid(ro, rd, bCenter, bRad, tB, nB) && tB < bestT)
@@ -593,6 +598,11 @@ namespace TimeLightAnimalDung
                         vec3 dryFleck = min(bestFleckCol * 1.16 + vec3(0.08), vec3(0.95));
                         vec3 dryCol = mix(dryBase, dryFleck, straw * 0.68);
                         vec3 albedo = mix(dryCol, freshCol, bestFresh);
+                        // Dried cracks, interrupted straw fragments and damp seams.
+                        float furrow = abs(sin(dot(wfp,vec3(3.2,5.6,2.7))+.46*f1+.23*f2));
+                        float flake = smoothstep(.82,.98,grainB)*(1.0-smoothstep(.12,.34,abs(grainA)));
+                        albedo *= 1.0 - (1.0-smoothstep(.015,.11,furrow))*(.12+.15*(1.0-bestFresh));
+                        albedo = mix(albedo,bestFleckCol*1.55,flake*.68);
 
                         float baseAO = mix(0.68, 1.0, clamp((hp.y - bestScale * 0.2) * 0.25 + 0.55, 0.0, 1.0));
                         albedo *= baseAO;
@@ -712,8 +722,11 @@ namespace TimeLightAnimalDung
                             if (ageSec <= 4.0 || fadeOut <= 0.05) continue;
 
                             float flyRamp = smoothstep(4.0, 9.0, ageSec) * fadeOut;
-                            float bodyR = 0.085 * clamp(pScale, 0.45, 1.6);
-                            float wingR = 0.22 * clamp(pScale, 0.45, 1.6);
+                            float bodyR = 0.125 * clamp(pScale, 0.45, 1.6);
+                            float wingR = 3.15 * bodyR;
+                            vec3 axis = abs(rd.y)<.96 ? vec3(0,1,0) : vec3(0,0,1);
+                            vec3 rightF = normalize(cross(rd,axis));
+                            vec3 upF = cross(rightF,rd);
 
                             for (int f = 0; f < 9; f++)
                             {
@@ -736,14 +749,31 @@ namespace TimeLightAnimalDung
                                 float dF = length((ro + rd * tF) - fPos);
                                 if (dF > wingR) continue;
 
-                                float bodyMask = 1.0 - smoothstep(bodyR * 0.45, bodyR, dF);
-                                float flutter = 0.45 + 0.55 * sin(simTime * 58.0 + fi * 4.7);
-                                float wingMask = (1.0 - smoothstep(bodyR * 0.75, wingR, dF)) * 0.22 * flutter * (1.0 - bodyMask);
-
-                                vec3 flyCol = mix(vec3(0.03, 0.03, 0.025), sunCol * 0.22 + vec3(0.06, 0.08, 0.06), max(daylight, 0.2));
-                                vec3 wingCol = sunCol * 0.65 + vec3(0.45);
-                                result = mix(result, flyCol, bodyMask * flyRamp * 0.95);
-                                result = mix(result, wingCol, wingMask * flyRamp);
+                                // A faceted desert bottlefly. Only evaluate detail inside
+                                // the tiny projected disc. The two eyes share the same orbit.
+                                vec3 dp = ro + rd*tF - fPos;
+                                vec2 uv = vec2(dot(dp,rightF),dot(dp,upF))/bodyR;
+                                float tilt = .76*sin(simTime*sp1+ph);
+                                uv = mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt))*uv;
+                                vec2 p = vec2(abs(uv.x),uv.y);
+                                float beat=.5+.5*sin(simTime*(67.+fi*.47)+ph);
+                                float wing=length(vec2((p.x-1.45)*.8,
+                                    (p.y-.11-p.x*(.12+.48*beat))*2.13));
+                                float belly=max(p.x*1.26+abs(p.y+.43)*.45,abs(p.y+.43)*.89+p.x*.27);
+                                float head=length(vec2(p.x*1.06,p.y-.57));
+                                float eye=length((p-vec2(.34,.78))*vec2(.9,1.16));
+                                float aa=clamp(.045*tF/(bodyR*65.),.09,.55);
+                                float shell=1.-smoothstep(1.-aa,1.+aa,min(belly,head*1.39));
+                                float wingMask=1.-smoothstep(.84-aa,1.+aa,wing);
+                                float legs=abs(p.y+.16+.61*p.x+.19*sign(p.x-.82));
+                                float feet=1.-smoothstep(.052,.13+aa,legs);
+                                vec3 hull=mix(vec3(.018,.013,.011),vec3(.048,.19,.164),step(.12,p.x)*step(p.y,.14));
+                                hull*=.61+.39*step(.32,fract(p.y*2.15));
+                                hull=mix(hull,vec3(.59,.087,.025),1.-smoothstep(.18,.32+aa*.33,eye));
+                                hull+=vec3(.42,.28,.14)*(1.-smoothstep(.01,.11,length(p-vec2(.31,.86))));
+                                result=mix(result,vec3(.51,.66,.63)+sunCol*.26,wingMask*flyRamp*(.35+.23*beat));
+                                result=mix(result,vec3(.013),feet*step(p.x,1.21)*flyRamp);
+                                result=mix(result,hull,shell*flyRamp);
                             }
                         }
                     }

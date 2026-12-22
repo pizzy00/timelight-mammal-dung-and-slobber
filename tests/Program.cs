@@ -103,6 +103,13 @@ internal static class Program
         bool ok = AnimalSalivaMath.ProjectWorldToUv(new Vector3(0f, 0f, -20f), eye, viewRot, fov, aspect, out var uvCenter, out float vzCenter);
         Check(ok && MathF.Abs(uvCenter.X - 0.5f) < 1e-4f && MathF.Abs(uvCenter.Y - 0.5f) < 1e-4f && MathF.Abs(vzCenter - 20f) < 1e-4f, "Center point projects to (0.5,0.5)");
         Check(!AnimalSalivaMath.ProjectWorldToUv(new Vector3(0f, 0f, 5f), eye, viewRot, fov, aspect, out _, out _), "Behind-camera rejected");
+        foreach (float dx in new[] { -.12f, .12f })
+        {
+            var slopes = new Vector4(-1f + dx, 1f + dx, -.9f, 1.1f);
+            Check(AnimalSalivaMath.ProjectWorldToUv(new Vector3(0, 0, -20), eye, viewRot, fov, aspect,
+                out var offAxis, out _, slopes) && Vector2.Distance(offAxis, new(.5f - dx / 2, .45f)) < .0001f,
+                "Off-axis XR ray and bounds agree");
+        }
 
         bool boxOk = AnimalSalivaMath.ComputeAnimalMouthBounds(
             new Vector3(0f, 2f, -25f), new Vector3(-1f, 2f, -25f), new Vector3(1f, 2f, -25f),
@@ -166,7 +173,7 @@ internal static class Program
         }
         Check(!s4InsideS3, "No * s4 terms evaluated inside if (s3 > 0.01)");
 
-        foreach (string rel in new[] { "README.txt", "README.md", "package\\meitou.json", "src\\AnimalSpecies.cs", "src\\AnimalDiet.cs", "src\\Settings.cs", "src\\Commands.cs" })
+        foreach (string rel in new[] { "README.txt", "README.md", "audio\\CREDITS.txt", "package\\meitou.json", "src\\AnimalSpecies.cs", "src\\AnimalDiet.cs", "src\\Settings.cs", "src\\Commands.cs" })
         {
             string txt = File.ReadAllText(Path.Combine(root, rel));
             Check(!txt.Contains('\u2014') && !txt.Contains('\u2013'), rel + " contains zero em/en dashes");
@@ -176,10 +183,15 @@ internal static class Program
         Check(meitouJson.Contains("\"TimeLight Mammal Dung and Slobber\"") && meitouJson.Contains("TimeLightAnimalDung.dll"), "meitou.json title & unique DLL match");
 
         string runtimeSrc = File.ReadAllText(Path.Combine(root, "src\\AnimalDungRuntime.cs"));
-        Check(!runtimeSrc.Contains("AnimalSoundEngine.TriggerDump"), "SpawnDungPile never triggers pooping audio");
+        Check(runtimeSrc.Contains("AnimalSoundEngine.TriggerDump") && runtimeSrc.Contains("cfg.SoundEffectsEnabled && cfg.DungSoundEnabled && cfg.SoundVolume"),
+            "Drop sound is gated by player settings including DungSoundEnabled");
+        Check(!new AnimalDungConfigData().DungSoundEnabled, "Poop drop sound defaults to OFF while visuals stay ON");
+        Check(new AnimalDungConfigData().DungEnabled && new AnimalDungConfigData().DungSteam && new AnimalDungConfigData().DungFlies,
+            "Dung visuals, steam, and flies stay enabled by default");
         string soundSrc = File.ReadAllText(Path.Combine(root, "src\\AnimalSoundEngine.cs"));
         Match trigMatch = Regex.Match(soundSrc, @"TriggerDump\([^)]*\)\s*\{[^}]*\}");
-        Check(trigMatch.Success && !trigMatch.Value.Contains("AnimalDumpStream"), "TriggerDump is a silent no-op");
+        Check(trigMatch.Success && trigMatch.Value.Contains("AnimalDumpStream") && trigMatch.Value.Contains("cfg.DungSoundEnabled") && soundSrc.Contains("StopDrop();"),
+            "Drop creates a finite spatial sound only when DungSoundEnabled is enabled");
 
         Check(!AnimalSalivaMath.IsDeadOrKnockedOutState(false, false, true, false, false, true, false, false, false, false, 0f, false), "Standing healthy animal is alive");
         Check(AnimalSalivaMath.CanAnimalDungState(false, false, true, true, false, false, false, false), "Standing conscious awake animal can dung");
@@ -231,5 +243,51 @@ internal static class Program
         float fPeak = 0f;
         for (int i = 0; i < buf.Length; i++) if (MathF.Abs(buf[i]) > fPeak) fPeak = MathF.Abs(buf[i]);
         Check(fPeak > 0.01f, "Flies stream non-silent");
+        flies.SetState(true, 1f, 1f);
+        flies.Read(buf);
+        Check(Array.TrueForAll(buf, v => v == 0), "Fly pause is silent");
+        var jelly = new AnimalDumpStream(19f);
+        jelly.Read(new float[AnimalAudioSpec.SampleRate * 5]);
+        jelly.Read(buf);
+        Check(jelly.Finished && Array.TrueForAll(buf, v => v == 0), "Dump clip finishes cleanly and stays silent");
+        var pausedDump = new AnimalDumpStream(10f, 1f, 0u, 1f);
+        pausedDump.SetState(true, 1f);
+        pausedDump.Read(buf);
+        Check(Array.TrueForAll(buf, v => v == 0), "Dump pause is silent");
+        float[] d0 = new float[AnimalAudioSpec.SampleRate];
+        float[] d1 = new float[AnimalAudioSpec.SampleRate];
+        float[] d2 = new float[AnimalAudioSpec.SampleRate];
+        new AnimalDumpStream(8f, 1f, 0u, 1f).Read(d0);
+        new AnimalDumpStream(8f, 1f, 1u, 1f).Read(d1);
+        new AnimalDumpStream(8f, 1f, 2u, 1f).Read(d2);
+        Check(!d0.AsSpan().SequenceEqual(d1) && !d1.AsSpan().SequenceEqual(d2) && !d0.AsSpan().SequenceEqual(d2), "Dump seeds select distinct embedded clips");
+        float[] cow0 = new float[AnimalAudioSpec.SampleRate * 2];
+        float[] cow1 = new float[AnimalAudioSpec.SampleRate * 2];
+        float[] dog0 = new float[AnimalAudioSpec.SampleRate * 2];
+        float[] goat0 = new float[AnimalAudioSpec.SampleRate * 2];
+        new AnimalDumpStream(8f, 1f, 0u, 0.84f, DungStyle.CowPatty).Read(cow0);
+        new AnimalDumpStream(8f, 1f, 1u, 0.84f, DungStyle.CowPatty).Read(cow1);
+        new AnimalDumpStream(6f, 1f, 0u, 1.38f, DungStyle.CanineLogs).Read(dog0);
+        new AnimalDumpStream(4f, 1f, 0u, 1.65f, DungStyle.GoatPellets).Read(goat0);
+        float c0Pk = 0f, dgPk = 0f, gtPk = 0f;
+        for (int i = 0; i < cow0.Length; i++) { c0Pk = MathF.Max(c0Pk, MathF.Abs(cow0[i])); dgPk = MathF.Max(dgPk, MathF.Abs(dog0[i])); gtPk = MathF.Max(gtPk, MathF.Abs(goat0[i])); }
+        Check(c0Pk > 0.05f && dgPk > 0.05f && gtPk > 0.05f, "All species dung clips non-silent");
+        Check(!cow0.AsSpan().SequenceEqual(cow1) && !cow0.AsSpan().SequenceEqual(dog0) && !dog0.AsSpan().SequenceEqual(goat0), "Species dung styles select distinct clips");
+        var dumpFull = new AnimalDumpStream(6f, 1.1f, 1u, 0.95f);
+        var dumpSplit = new AnimalDumpStream(6f, 1.1f, 1u, 0.95f);
+        var dfBuf = new float[AnimalAudioSpec.SampleRate * 3];
+        var dsBuf = new float[dfBuf.Length];
+        dumpFull.Read(dfBuf);
+        for (int i = 0; i < dsBuf.Length; i += 511)
+            dumpSplit.Read(dsBuf.AsSpan(i, Math.Min(511, dsBuf.Length - i)));
+        Check(dfBuf.AsSpan().SequenceEqual(dsBuf), "Dump PCM stream is continuous across arbitrary callback sizes");
+        var full = new AnimalFliesStream(13);
+        var split = new AnimalFliesStream(13);
+        var clip = new float[AnimalAudioSpec.SampleRate * 21];
+        var pieces = new float[clip.Length];
+        full.Read(clip);
+        for (int i = 0; i < pieces.Length; i += 511)
+            split.Read(pieces.AsSpan(i, Math.Min(511, pieces.Length-i)));
+        Check(clip.AsSpan().SequenceEqual(pieces), "Recorded fly is continuous across callbacks and loop wrap");
     }
 }

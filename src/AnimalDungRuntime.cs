@@ -23,6 +23,31 @@ namespace TimeLightAnimalDung
 {
     internal static class AnimalDungRuntime
     {
+        // Resolve once after mods have loaded. Standalone play keeps the native camera.
+        private static class XrView
+        {
+            internal static readonly Func<Vector4> Slopes;
+            internal static readonly Func<Vector3?> Eye;
+
+            static XrView()
+            {
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    if (asm.GetName().Name != "TimeLightVr") continue;
+                    var type = asm.GetType("TimeLightVr.VrStereoRenderer");
+                    var slopes = type?.GetMethod("ActiveEyeTangents", Type.EmptyTypes);
+                    var eye = type?.GetMethod("ActiveViewEye", Type.EmptyTypes);
+                    if (slopes?.IsStatic == true && slopes.ReturnType == typeof(Vector4) &&
+                        eye?.IsStatic == true && eye.ReturnType == typeof(Vector3?))
+                    {
+                        Slopes = slopes.CreateDelegate<Func<Vector4>>();
+                        Eye = eye.CreateDelegate<Func<Vector3?>>();
+                        break;
+                    }
+                }
+            }
+        }
+
         private const string NeckBoneName = "Bip01 Neck";
         private const string SpineBoneName = "Bip01 Spine2";
         private const string PelvisBoneName = "Bip01 Pelvis";
@@ -275,6 +300,7 @@ namespace TimeLightAnimalDung
         private static PostPass _salivaPass;
         private static PostPass _sweatPass;
         private static PostPass _dungPass;
+        private static volatile bool _warmSaliva, _warmSweat, _warmDung;
         private static SkyClock _skyClock = SkyClock.Fallback;
         private static volatile bool _hasWorldClock;
         private static double _latestGameHours = 13.0;
@@ -356,12 +382,18 @@ namespace TimeLightAnimalDung
             _skyClock = context.Data != null ? SkyClock.FromDatabase(context.Data) : SkyClock.Fallback;
             BuildLightBuildingCatalog(context.Data);
 
+            // Each opted-in pass must draw once to create its graphics pipeline.
+            // A skipped pass can compile GLSL but leaves first use on the walk.
+            var initial = AnimalDungConfig.Current;
+            _warmSaliva = initial.On && AnimalVrSurface.Prewarm;
+            _warmSweat = _warmSaliva && initial.BodySweatEnabled;
+            _warmDung = _warmSaliva && initial.DungEnabled;
             _dungPass = context.AddPostPass(new PostPass("animal-dung", AnimalDungShader.Fragment)
             {
                 Stage = PostStage.Scene,
                 Order = 43,
                 Prepare = PrepareDungPass,
-                Enabled = false,
+                Enabled = _warmDung,
             });
 
             _sweatPass = context.AddPostPass(new PostPass("animal-sweat", AnimalSweatShader.Fragment)
@@ -369,7 +401,7 @@ namespace TimeLightAnimalDung
                 Stage = PostStage.Scene,
                 Order = 44,
                 Prepare = PrepareSweatPass,
-                Enabled = false,
+                Enabled = _warmSweat,
             });
 
             _salivaPass = context.AddPostPass(new PostPass("animal-saliva", AnimalSalivaShader.Fragment)
@@ -377,7 +409,7 @@ namespace TimeLightAnimalDung
                 Stage = PostStage.Scene,
                 Order = 45,
                 Prepare = PrepareSalivaPass,
-                Enabled = false,
+                Enabled = _warmSaliva,
             });
 
             context.AddSystem("animal-dung-observer", _ => new AnimalWorldObserver(), SystemAnchor.End);
@@ -471,7 +503,7 @@ namespace TimeLightAnimalDung
                     ClearActivePilesHost();
                 }
 
-                Vector3 camEye = frame.CameraEye;
+                Vector3 camEye = XrView.Eye?.Invoke() ?? frame.CameraEye;
                 float maxDist = Math.Clamp(cfg.MaxDistance, 60f, 400f);
                 float maxDistSq = maxDist * maxDist;
 
@@ -821,9 +853,9 @@ namespace TimeLightAnimalDung
                     _renderSweatDarkening = cfg.SweatDarkening;
                 }
 
-                _salivaPass.Enabled = drawCount > 0;
-                if (_sweatPass != null) _sweatPass.Enabled = sweatDrawCount > 0;
-                if (_dungPass != null) _dungPass.Enabled = pileDrawCount > 0;
+                _salivaPass.Enabled = _warmSaliva || drawCount > 0;
+                if (_sweatPass != null) _sweatPass.Enabled = _warmSweat || sweatDrawCount > 0;
+                if (_dungPass != null) _dungPass.Enabled = _warmDung || pileDrawCount > 0;
 
                 AnimalSoundEngine.Update(cfg, frame.Paused, realDt, camEye, frame.CameraTarget, Candidates, ActivePiles, _simTimeAccum);
             }
@@ -858,8 +890,26 @@ namespace TimeLightAnimalDung
             }
         }
 
+        private static void EmptyPass(PostPassFrame pf, bool firstScene, string meta)
+        {
+            // All three fragment shaders copy uImage unchanged when count is zero.
+            if (firstScene) pf.Set(meta, Vector4.Zero);
+            else pf.Skip = true;
+        }
+
+        [ThreadStatic] private static AnimalCandidate[] _salivaScratch;
+        [ThreadStatic] private static SweatCandidate[] _sweatScratch;
+        [ThreadStatic] private static DungRenderEntry[] _dungScratch;
+        [ThreadStatic] private static PointLightEntry[] _lightScratch;
+
         private static void PrepareSalivaPass(PostPassFrame pf)
         {
+            bool firstScene = _warmSaliva && pf.HasScene;
+            if (firstScene)
+            {
+                _warmSaliva = false;
+                AnimalVrSurface.Ready(_context, "saliva");
+            }
             if (!pf.HasScene)
             {
                 pf.Skip = true;
@@ -871,12 +921,18 @@ namespace TimeLightAnimalDung
             float simTime, sunDaylight, sunStrength, skyAmb;
             float wetness, thickness, droolLen, dripRate, glisten, refraction, froth, swayAmt;
             Vector3 sunDir, sunCol;
-            var animals = new AnimalCandidate[AnimalSalivaShader.MaxAnimals];
-            var lights = new PointLightEntry[AnimalSalivaShader.MaxLights];
+            AnimalCandidate[] animals = null;
+            PointLightEntry[] lights = null;
 
             lock (RenderLock)
             {
                 count = Math.Min(_renderAnimalCount, AnimalSalivaShader.MaxAnimals);
+                if (count == 0)
+                {
+                    EmptyPass(pf, firstScene, "uSalivaMeta");
+                    _lastProjectedCount = 0;
+                    return;
+                }
                 lightCount = Math.Min(_renderLightCount, AnimalSalivaShader.MaxLights);
                 simTime = _renderSimTime;
                 sunDir = _renderSunDir;
@@ -892,17 +948,13 @@ namespace TimeLightAnimalDung
                 refraction = _renderRefraction;
                 froth = _renderFroth;
                 swayAmt = _renderSway;
-                if (count > 0) Array.Copy(RenderAnimals, animals, count);
+                animals = _salivaScratch ??= new AnimalCandidate[AnimalSalivaShader.MaxAnimals];
+                lights = _lightScratch ??= new PointLightEntry[AnimalSalivaShader.MaxLights];
+                Array.Copy(RenderAnimals, animals, count);
                 if (lightCount > 0) Array.Copy(RenderLights, lights, lightCount);
             }
 
-            if (count == 0)
-            {
-                pf.Skip = true;
-                _lastProjectedCount = 0;
-                return;
-            }
-
+            Vector4 slopes = XrView.Slopes?.Invoke() ?? default;
             int projected = 0;
             for (int i = 0; i < count; i++)
             {
@@ -910,7 +962,7 @@ namespace TimeLightAnimalDung
                 float maxDrop = Math.Max(3.0f, 5.5f * g.DroolScale * droolLen);
                 if (!AnimalSalivaMath.ComputeAnimalMouthBounds(
                     g.UpC, g.UpL, g.UpR, g.LoC, g.LoL, g.LoR, g.Chin,
-                    maxDrop, g.DroolScale, pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv))
+                    maxDrop, g.DroolScale, pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv, slopes))
                 {
                     continue;
                 }
@@ -930,11 +982,11 @@ namespace TimeLightAnimalDung
             _lastProjectedCount = projected;
             if (projected == 0)
             {
-                pf.Skip = true;
+                EmptyPass(pf, firstScene, "uSalivaMeta");
                 return;
             }
 
-            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount);
+            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount, slopes);
             pf.Set("uSalivaMeta", new Vector4(projected, lightCount, wetness, glisten));
             pf.Set("uSalivaShape", new Vector4(thickness, droolLen, dripRate, refraction));
             pf.Set("uSalivaLook", new Vector4(froth, swayAmt, simTime, sunStrength));
@@ -942,6 +994,12 @@ namespace TimeLightAnimalDung
 
         private static void PrepareSweatPass(PostPassFrame pf)
         {
+            bool firstScene = _warmSweat && pf.HasScene;
+            if (firstScene)
+            {
+                _warmSweat = false;
+                AnimalVrSurface.Ready(_context, "sweat");
+            }
             if (!pf.HasScene)
             {
                 pf.Skip = true;
@@ -953,12 +1011,19 @@ namespace TimeLightAnimalDung
             float simTime, sunDaylight, sunStrength, skyAmb;
             float sweatIntensity, sweatGlisten, sweatBeads, sweatDarkening;
             Vector3 sunDir, sunCol;
-            var animals = new SweatCandidate[AnimalSweatShader.MaxAnimals];
-            var lights = new PointLightEntry[AnimalSweatShader.MaxLights];
+            SweatCandidate[] animals = null;
+            PointLightEntry[] lights = null;
 
             lock (RenderLock)
             {
                 count = Math.Min(_renderSweatCount, AnimalSweatShader.MaxAnimals);
+                sweatIntensity = _renderSweatIntensity;
+                if (count == 0 || sweatIntensity <= 0.01f)
+                {
+                    EmptyPass(pf, firstScene, "uSweatMeta");
+                    _lastSweatProjectedCount = 0;
+                    return;
+                }
                 lightCount = Math.Min(_renderLightCount, AnimalSweatShader.MaxLights);
                 simTime = _renderSimTime;
                 sunDir = _renderSunDir;
@@ -966,28 +1031,23 @@ namespace TimeLightAnimalDung
                 sunDaylight = _renderSunDaylight;
                 sunStrength = _renderSunStrength;
                 skyAmb = _renderSkyAmbient;
-                sweatIntensity = _renderSweatIntensity;
                 sweatGlisten = _renderSweatGlisten;
                 sweatBeads = _renderSweatBeads;
                 sweatDarkening = _renderSweatDarkening;
-                if (count > 0) Array.Copy(RenderSweatAnimals, animals, count);
+                animals = _sweatScratch ??= new SweatCandidate[AnimalSweatShader.MaxAnimals];
+                lights = _lightScratch ??= new PointLightEntry[AnimalSweatShader.MaxLights];
+                Array.Copy(RenderSweatAnimals, animals, count);
                 if (lightCount > 0) Array.Copy(RenderLights, lights, lightCount);
             }
 
-            if (count == 0 || sweatIntensity <= 0.01f)
-            {
-                pf.Skip = true;
-                _lastSweatProjectedCount = 0;
-                return;
-            }
-
+            Vector4 slopes = XrView.Slopes?.Invoke() ?? default;
             int projected = 0;
             for (int i = 0; i < count; i++)
             {
                 var g = animals[i];
                 if (!AnimalSalivaMath.ComputeAnimalBodyBounds(
                     g.Neck, g.Spine, g.Pelvis, g.LeftSh, g.RightSh, g.LeftTh, g.RightTh,
-                    g.BodyScale, pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv))
+                    g.BodyScale, pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv, slopes))
                 {
                     continue;
                 }
@@ -1006,17 +1066,23 @@ namespace TimeLightAnimalDung
             _lastSweatProjectedCount = projected;
             if (projected == 0)
             {
-                pf.Skip = true;
+                EmptyPass(pf, firstScene, "uSweatMeta");
                 return;
             }
 
-            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount);
+            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount, slopes);
             pf.Set("uSweatMeta", new Vector4(projected, lightCount, sweatIntensity, sweatGlisten));
             pf.Set("uSweatLook", new Vector4(sweatBeads, sweatDarkening, simTime, sunStrength));
         }
 
         private static void PrepareDungPass(PostPassFrame pf)
         {
+            bool firstScene = _warmDung && pf.HasScene;
+            if (firstScene)
+            {
+                _warmDung = false;
+                AnimalVrSurface.Ready(_context, "dung");
+            }
             if (!pf.HasScene)
             {
                 pf.Skip = true;
@@ -1028,12 +1094,18 @@ namespace TimeLightAnimalDung
             bool steamOn, fliesOn;
             float simTime, sunDaylight, sunStrength, skyAmb;
             Vector3 sunDir, sunCol;
-            var piles = new DungRenderEntry[AnimalDungShader.MaxPiles];
-            var lights = new PointLightEntry[AnimalDungShader.MaxLights];
+            DungRenderEntry[] piles = null;
+            PointLightEntry[] lights = null;
 
             lock (RenderLock)
             {
                 pileCount = Math.Min(_renderPileCount, AnimalDungShader.MaxPiles);
+                if (pileCount == 0)
+                {
+                    EmptyPass(pf, firstScene, "uDungMeta");
+                    _lastDungProjectedCount = 0;
+                    return;
+                }
                 lightCount = Math.Min(_renderLightCount, AnimalDungShader.MaxLights);
                 steamOn = _renderDungSteam;
                 fliesOn = _renderDungFlies;
@@ -1043,17 +1115,13 @@ namespace TimeLightAnimalDung
                 sunDaylight = _renderSunDaylight;
                 sunStrength = _renderSunStrength;
                 skyAmb = _renderSkyAmbient;
-                if (pileCount > 0) Array.Copy(RenderPiles, piles, pileCount);
+                piles = _dungScratch ??= new DungRenderEntry[AnimalDungShader.MaxPiles];
+                lights = _lightScratch ??= new PointLightEntry[AnimalDungShader.MaxLights];
+                Array.Copy(RenderPiles, piles, pileCount);
                 if (lightCount > 0) Array.Copy(RenderLights, lights, lightCount);
             }
 
-            if (pileCount == 0)
-            {
-                pf.Skip = true;
-                _lastDungProjectedCount = 0;
-                return;
-            }
-
+            Vector4 slopes = XrView.Slopes?.Invoke() ?? default;
             int projected = 0;
             for (int i = 0; i < pileCount; i++)
             {
@@ -1064,7 +1132,7 @@ namespace TimeLightAnimalDung
                     : p.Height;
                 if (!AnimalSalivaMath.ComputeDungPileScreenBounds(
                     p.GroundPos, p.DropOrigin, p.Radius, p.Height, isDropping, steamH,
-                    pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv))
+                    pf.Eye, pf.View, pf.FieldOfView, pf.Aspect, pf.TopDown, out var boxUv, slopes))
                 {
                     continue;
                 }
@@ -1082,21 +1150,29 @@ namespace TimeLightAnimalDung
             _lastDungProjectedCount = projected;
             if (projected == 0)
             {
-                pf.Skip = true;
+                EmptyPass(pf, firstScene, "uDungMeta");
                 return;
             }
 
-            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount);
+            SetCommonSceneUniforms(pf, sunDir, sunDaylight, sunCol, skyAmb, lights, lightCount, slopes);
             pf.Set("uDungMeta", new Vector4(projected, lightCount, steamOn ? 1f : 0f, sunStrength));
             pf.Set("uDungTime", new Vector4(simTime, fliesOn ? 1f : 0f, 0f, 0f));
         }
 
         private static void SetCommonSceneUniforms(
             PostPassFrame pf, Vector3 sunDir, float sunDaylight, Vector3 sunCol, float skyAmb,
-            PointLightEntry[] lights, int lightCount)
+            PointLightEntry[] lights, int lightCount, Vector4 slopes)
         {
             float tanY = MathF.Tan(pf.FieldOfView * 0.5f);
             float tanX = tanY * pf.Aspect;
+            Vector4 shift = default;
+            if (slopes.Y > slopes.X && slopes.W > slopes.Z)
+            {
+                tanX = (slopes.Y - slopes.X) * .5f;
+                tanY = (slopes.W - slopes.Z) * .5f;
+                shift = new Vector4(slopes.X + tanX, slopes.Z + tanY, 0, 0);
+            }
+            pf.Set("uRayShift", shift);
             Vector3 right = new(pf.View.M11, pf.View.M21, pf.View.M31);
             Vector3 up = new(pf.View.M12, pf.View.M22, pf.View.M32);
             Vector3 back = new(pf.View.M13, pf.View.M23, pf.View.M33);
@@ -1298,6 +1374,8 @@ namespace TimeLightAnimalDung
                 SpawnSimTime = _simTimeAccum,
                 LifetimeSec = Math.Clamp(cfg.DungLifetimeSec, 30f, 3600f),
             });
+            if (cfg.SoundEffectsEnabled && cfg.DungSoundEnabled && cfg.SoundVolume > .01f)
+                AnimalSoundEngine.TriggerDump(groundPos, dropOrig, visualScale, seed, cfg.SoundVolume, cand.AudioPitch, cand.DungStyle);
         }
 
         private static bool IsAnimalDeadOrKnockedOut(CharacterSnapshot c)
@@ -1437,9 +1515,9 @@ namespace TimeLightAnimalDung
 
         private static void DisableRender()
         {
-            if (_salivaPass != null) _salivaPass.Enabled = false;
-            if (_sweatPass != null) _sweatPass.Enabled = false;
-            if (_dungPass != null) _dungPass.Enabled = false;
+            if (_salivaPass != null) _salivaPass.Enabled = _warmSaliva;
+            if (_sweatPass != null) _sweatPass.Enabled = _warmSweat;
+            if (_dungPass != null) _dungPass.Enabled = _warmDung;
             AnimalSoundEngine.StopLiveStreams();
             lock (RenderLock)
             {
@@ -1553,6 +1631,7 @@ namespace TimeLightAnimalDung
                 sun_daylight = MathF.Round(_lastSunDaylight, 3),
                 lights_used = _lastLightCount,
                 sfx_enabled = cfg.SoundEffectsEnabled,
+                dung_sfx_enabled = cfg.DungSoundEnabled,
                 sfx_streams = AnimalSoundEngine.ActiveStreamCount,
                 nearest = nearestObj,
                 latest_pile = latestPileObj,

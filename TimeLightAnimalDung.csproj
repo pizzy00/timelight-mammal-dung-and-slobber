@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    TimeLight Mammal Dung and Slobber 1.0.2: GPU shader mouth slobber, muscle body sweat,
+    TimeLight Mammal Dung and Slobber 1.0.5: GPU shader mouth slobber, muscle body sweat,
     species-shaped dung piles with Kenshi diet-driven multi-color palettes and flies, and live 3D
-    procedural SFX for Garru, Bonedog, Bull, Goat, Gorillo, and Landbat on MeitouClient >= 0.26.0.
+    audio (embedded CC0 dung drop and housefly foley plus slobber) for Garru, Bonedog, Bull, Goat, Gorillo, and Landbat on MeitouClient >= 0.26.0.
     Uses only official MeitouClient Code-Mod API 4 hooks (no Harmony patches).
     GPL-3.0-or-later.
   -->
@@ -11,7 +11,7 @@
     <OutputType>Library</OutputType>
     <AssemblyName>TimeLightAnimalDung</AssemblyName>
     <RootNamespace>TimeLightAnimalDung</RootNamespace>
-    <Version>1.0.2</Version>
+    <Version>1.0.5</Version>
     <Product>TimeLight Mammal Dung and Slobber [MeitouClient Only]</Product>
     <AssemblyTitle>TimeLight Mammal Dung and Slobber [MeitouClient Only]</AssemblyTitle>
     <Description>Multi-mammal GPU shader mouth slobber, muscle body sweat, species-shaped dung piles with diet-driven colors and flies, and live 3D procedural SFX for MeitouClient</Description>
@@ -74,4 +74,14 @@
     <Copy SourceFiles="$(TargetPath);$(MSBuildThisFileDirectory)package\meitou.json;$(MSBuildThisFileDirectory)package\TimeLightAnimalDung.mod;$(MSBuildThisFileDirectory)package\animal_dung_config.example.json;$(MSBuildThisFileDirectory)README.txt;$(MSBuildThisFileDirectory)LICENSE" DestinationFolder="$(ModFolder)" />
     <Message Importance="high" Text="TimeLight Mammal Dung and Slobber mod folder: $(ModFolder)" />
   </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="audio/housefly.pcm" LogicalName="TimeLightAnimalDung.housefly.pcm" />
+    <EmbeddedResource Include="audio/dung_drop_0.pcm" LogicalName="TimeLightAnimalDung.dung_drop_0.pcm" />
+    <EmbeddedResource Include="audio/dung_drop_1.pcm" LogicalName="TimeLightAnimalDung.dung_drop_1.pcm" />
+    <EmbeddedResource Include="audio/dung_drop_2.pcm" LogicalName="TimeLightAnimalDung.dung_drop_2.pcm" />
+    <EmbeddedResource Include="audio/dung_cow_0.pcm" LogicalName="TimeLightAnimalDung.dung_cow_0.pcm" />
+    <EmbeddedResource Include="audio/dung_cow_1.pcm" LogicalName="TimeLightAnimalDung.dung_cow_1.pcm" />
+    <EmbeddedResource Include="audio/dung_dog_0.pcm" LogicalName="TimeLightAnimalDung.dung_dog_0.pcm" />
+    <EmbeddedResource Include="audio/dung_goat_0.pcm" LogicalName="TimeLightAnimalDung.dung_goat_0.pcm" />
+  </ItemGroup>
 </Project>

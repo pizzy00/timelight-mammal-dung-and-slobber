@@ -54,6 +54,7 @@ namespace TimeLightAnimalDung
 
         // Live dynamic 3D sound effects.
         public bool SoundEffectsEnabled { get; set; } = true;
+        public bool DungSoundEnabled { get; set; } = false;
         public float SoundVolume { get; set; } = 1.0f;
 
         public bool IsSpeciesEnabled(AnimalSpeciesKind kind) => kind switch
@@ -100,7 +101,7 @@ namespace TimeLightAnimalDung
 
     internal static class AnimalDungConfig
     {
-        public const string Version = "1.0.2";
+        public const string Version = "1.0.5";
         public const string ConfigFileName = "animal_dung_config.json";
         public static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 

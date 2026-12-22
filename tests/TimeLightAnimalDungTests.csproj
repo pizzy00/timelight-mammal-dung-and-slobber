@@ -18,4 +18,14 @@
     <Compile Include="..\src\AnimalDungConfig.cs" Link="AnimalDungConfig.cs" />
     <Compile Include="..\src\AnimalSoundStreams.cs" Link="AnimalSoundStreams.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../audio/housefly.pcm" LogicalName="TimeLightAnimalDung.housefly.pcm" />
+    <EmbeddedResource Include="../audio/dung_drop_0.pcm" LogicalName="TimeLightAnimalDung.dung_drop_0.pcm" />
+    <EmbeddedResource Include="../audio/dung_drop_1.pcm" LogicalName="TimeLightAnimalDung.dung_drop_1.pcm" />
+    <EmbeddedResource Include="../audio/dung_drop_2.pcm" LogicalName="TimeLightAnimalDung.dung_drop_2.pcm" />
+    <EmbeddedResource Include="../audio/dung_cow_0.pcm" LogicalName="TimeLightAnimalDung.dung_cow_0.pcm" />
+    <EmbeddedResource Include="../audio/dung_cow_1.pcm" LogicalName="TimeLightAnimalDung.dung_cow_1.pcm" />
+    <EmbeddedResource Include="../audio/dung_dog_0.pcm" LogicalName="TimeLightAnimalDung.dung_dog_0.pcm" />
+    <EmbeddedResource Include="../audio/dung_goat_0.pcm" LogicalName="TimeLightAnimalDung.dung_goat_0.pcm" />
+  </ItemGroup>
 </Project>

@@ -30,6 +30,7 @@ namespace TimeLightAnimalDung
                 uniform float uTime;
 
                 uniform vec4 uCamEye;      // xyz eye, w = tanX
+                uniform vec4 uRayShift;
                 uniform vec4 uCamRight;    // xyz right, w = topDown (0 or 1)
                 uniform vec4 uCamUp;       // xyz up, w = tanY
                 uniform vec4 uCamBack;     // xyz back, w = aspect
@@ -63,7 +64,7 @@ namespace TimeLightAnimalDung
             }
 
             sb.Append(PostPass.DepthGlsl).Append('\n');
-            sb.Append(PostPass.NormalGlsl).Append('\n');
+            AnimalVrSurface.AppendNormals(sb, true);
 
             sb.Append("""
                 void getLight(int idx, out vec4 pos, out vec4 col)
@@ -413,7 +414,7 @@ namespace TimeLightAnimalDung
                     float tanY = uCamUp.w;
 
                     vec3 ro = uCamEye.xyz;
-                    vec3 rd = normalize(uCamRight.xyz * (ndcX * tanX) + uCamUp.xyz * (ndcY * tanY) - uCamBack.xyz);
+                    vec3 rd = normalize(uCamRight.xyz * (ndcX * tanX + uRayShift.x) + uCamUp.xyz * (ndcY * tanY + uRayShift.y) - uCamBack.xyz);
                     vec3 vDir = -rd;
                     float fwdCos = max(dot(rd, -uCamBack.xyz), 1e-4);
 

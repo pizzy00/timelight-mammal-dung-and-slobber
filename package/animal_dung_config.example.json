@@ -33,5 +33,6 @@
   "DietColorVariety": 1.0,
   "ForcedDiet": "auto",
   "SoundEffectsEnabled": true,
+  "DungSoundEnabled": false,
   "SoundVolume": 1.0
 }

@@ -111,6 +111,9 @@ namespace TimeLightAnimalDung
         [Setting("Dynamic sound effects enabled", Hint = "Enable live 3D procedural mouth slobber and buzzing fly audio", SubGroup = "Sound Effects")]
         public bool SoundEffectsEnabled { get; set; } = true;
 
+        [Setting("Poop drop sound effects", Hint = "Play 3D manure drop sound effects when animals poop (off by default; visual dung piles, steam, flies, and slobber stay on)", SubGroup = "Sound Effects")]
+        public bool DungSoundEnabled { get; set; } = false;
+
         [Setting("Sound effects volume", Hint = "Master volume multiplier for procedural slobber and buzzing fly audio", Min = 0.0, Max = 2.0, Step = 0.05, SubGroup = "Sound Effects")]
         public float SoundVolume { get; set; } = 1.0f;
     }
@@ -123,7 +126,9 @@ namespace TimeLightAnimalDung
 
         public static void Start(ModContext context)
         {
-            AnimalDungConfig.Initialize(context.Folder);
+            // Keep automated capture settings separate from the player's species choices.
+            string capture = System.Environment.GetEnvironmentVariable("TIMELIGHT_VR_SIM_SETTINGS_DIR");
+            AnimalDungConfig.Initialize(string.IsNullOrEmpty(capture) ? context.Folder : capture);
             _settings = new AnimalDungModSettings();
             SyncFromConfig();
 
@@ -172,6 +177,7 @@ namespace TimeLightAnimalDung
                 _settings.DungSteam = cfg.DungSteam;
                 _settings.DungFlies = cfg.DungFlies;
                 _settings.SoundEffectsEnabled = cfg.SoundEffectsEnabled;
+                _settings.DungSoundEnabled = cfg.DungSoundEnabled;
                 _settings.SoundVolume = cfg.SoundVolume;
             }
             finally
@@ -228,6 +234,7 @@ namespace TimeLightAnimalDung
                 case nameof(AnimalDungModSettings.DungSteam): cfg.DungSteam = _settings.DungSteam; break;
                 case nameof(AnimalDungModSettings.DungFlies): cfg.DungFlies = _settings.DungFlies; break;
                 case nameof(AnimalDungModSettings.SoundEffectsEnabled): cfg.SoundEffectsEnabled = _settings.SoundEffectsEnabled; break;
+                case nameof(AnimalDungModSettings.DungSoundEnabled): cfg.DungSoundEnabled = _settings.DungSoundEnabled; break;
                 case nameof(AnimalDungModSettings.SoundVolume): cfg.SoundVolume = _settings.SoundVolume; break;
                 default: return;
             }

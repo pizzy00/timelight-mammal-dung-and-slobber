@@ -127,38 +127,76 @@ namespace TimeLightAnimalDung
     public sealed class AnimalDumpStream
 #endif
     {
-        public const float TotalDurationSec = 3.8f;
-
-        private readonly float[] _landTimes = new float[6];
-        private readonly bool[] _triggered = new bool[6];
-        private readonly bool[] _exitTriggered = new bool[6];
-        private readonly float _pitch;
-        private uint _rng;
-        private volatile bool _paused;
-        private volatile float _volume = 1.0f;
-
-        private float _elapsed;
-        private float _gruntPhase;
-        private float _exitPopEnv;
-        private float _exitPopPhase;
-        private float _exitPopFreq = 160f;
-        private float _splatEnv;
-        private float _splatFreq = 180f;
-        private float _thudPhase;
-        private float _thudFreq = 95f;
-        private float _svfLp;
-        private float _svfBp;
-
-        public AnimalDumpStream(float dropHeight, float scale = 1.0f, uint seed = 71u, float pitch = 1.0f)
+        public const float TotalDurationSec = 4.2f;
+        private static readonly short[][] HorseClips = ReadClipSet(
+            "TimeLightAnimalDung.dung_drop_0.pcm",
+            "TimeLightAnimalDung.dung_drop_1.pcm",
+            "TimeLightAnimalDung.dung_drop_2.pcm");
+        private static readonly short[][] CowClips = ReadClipSet(
+            "TimeLightAnimalDung.dung_cow_0.pcm",
+            "TimeLightAnimalDung.dung_cow_1.pcm");
+        private static readonly short[][] ApeClips =
         {
-            _rng = seed == 0u ? 71u : seed;
-            _pitch = Math.Clamp(pitch, 0.6f, 2.0f);
-            float safeH = Math.Clamp(dropHeight, 2.0f, 35.0f);
-            float baseFall = MathF.Sqrt(2.0f * safeH / 58.0f);
-            for (int b = 0; b < 6; b++)
+            CowClips[0],
+            HorseClips[1],
+            HorseClips[2],
+        };
+        private static readonly short[][] DogClips = ReadClipSet(
+            "TimeLightAnimalDung.dung_dog_0.pcm");
+        private static readonly short[][] GoatClips = ReadClipSet(
+            "TimeLightAnimalDung.dung_goat_0.pcm");
+
+        private readonly short[] _clip;
+        private readonly double _rate;
+        private readonly int _delaySamples;
+        private readonly int _fadeOutSamples;
+        private volatile bool _paused;
+        private volatile float _volume = 1f;
+        private float _currentGain;
+        private int _delayDone;
+        private double _pos;
+
+        public bool Finished => _pos >= _clip.Length - 1;
+
+        private static short[][] ReadClipSet(params string[] names)
+        {
+            var asm = typeof(AnimalDumpStream).Assembly;
+            var clips = new short[names.Length][];
+            for (int i = 0; i < names.Length; i++)
             {
-                _landTimes[b] = b * 0.34f + baseFall;
+                using var s = asm.GetManifestResourceStream(names[i]);
+                if (s == null)
+                    throw new InvalidOperationException("Missing embedded audio resource: " + names[i]);
+                var data = new short[checked((int)s.Length / 2)];
+                s.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()));
+                clips[i] = data;
             }
+            return clips;
+        }
+
+        public AnimalDumpStream(float dropHeight, float scale = 1f, uint seed = 71u, float pitch = 1f, DungStyle style = DungStyle.HorseBolus)
+        {
+            short[][] bank = style switch
+            {
+                DungStyle.CowPatty => CowClips,
+                DungStyle.ApeMound => ApeClips,
+                DungStyle.CanineLogs => DogClips,
+                DungStyle.GoatPellets => GoatClips,
+                _ => HorseClips,
+            };
+            _clip = bank[(int)(seed % (uint)bank.Length)];
+            float baseRate = style switch
+            {
+                DungStyle.HorseBolus => Math.Clamp(pitch, 0.86f, 1.18f),
+                DungStyle.ApeMound => 0.94f,
+                _ => 1.0f,
+            };
+            float jitter = 0.95f + 0.10f * (((seed * 2654435761u) >> 24) / 255f);
+            float scaleFactor = MathF.Pow(Math.Clamp(scale, 0.65f, 1.8f), 0.15f);
+            _rate = Math.Clamp(baseRate * jitter / scaleFactor, 0.85f, 1.18f);
+            float fallSec = MathF.Sqrt(2f * Math.Clamp(dropHeight, 1f, 35f) / 58f);
+            _delaySamples = Math.Clamp((int)(fallSec * 0.72f * AnimalAudioSpec.SampleRate), 0, (int)(0.65f * AnimalAudioSpec.SampleRate));
+            _fadeOutSamples = Math.Max(1, AnimalAudioSpec.SampleRate / 100);
         }
 
         public void SetState(bool paused, float volume)
@@ -167,90 +205,42 @@ namespace TimeLightAnimalDung
             _volume = Math.Clamp(volume, 0f, 2f);
         }
 
-        private float NextRand01()
-        {
-            uint x = _rng;
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            _rng = x == 0u ? 71u : x;
-            return (_rng & 0x00FFFFFFu) / (float)0x01000000u;
-        }
-
+        // Streams one of three embedded CC0 layered wet manure drop recordings
+        // with linear-interpolated species pitch/scale resampling and zero allocations.
         public void Read(Span<float> buffer)
         {
-            const float dt = 1.0f / AnimalAudioSpec.SampleRate;
-            if (_paused || _volume <= 0.001f || _elapsed >= TotalDurationSec + 0.3f)
-            {
-                buffer.Clear();
-                return;
-            }
-
-            float vol = _volume;
+            if (_paused || Finished) { buffer.Clear(); return; }
+            float target = _volume;
+            int lastIdx = _clip.Length - 1;
+            int fadeStart = Math.Max(0, lastIdx - _fadeOutSamples);
             for (int i = 0; i < buffer.Length; i++)
             {
-                _elapsed += dt;
-                float sample = 0f;
-
-                if (_elapsed < 0.72f)
+                if (_delayDone < _delaySamples)
                 {
-                    float gEnv = Math.Clamp(_elapsed / 0.08f, 0f, 1f) * (1.0f - Math.Clamp((_elapsed - 0.14f) / 0.56f, 0f, 1f));
-                    float gPitch = (88f - 28f * Math.Clamp(_elapsed / 0.65f, 0f, 1f)) * _pitch;
-                    _gruntPhase += gPitch * dt;
-                    if (_gruntPhase > 1f) _gruntPhase -= 1f;
-                    float pw = _gruntPhase * MathF.Tau;
-                    float gruntWave = MathF.Sin(pw) * 0.62f + MathF.Sin(pw * 2f) * 0.28f + MathF.Sin(pw * 3f) * 0.12f;
-                    float breath = (NextRand01() * 2f - 1f) * 0.18f;
-                    sample += (gruntWave + breath) * gEnv * 0.42f;
+                    _delayDone++;
+                    buffer[i] = 0f;
+                    continue;
+                }
+                if (_pos >= lastIdx)
+                {
+                    buffer.Slice(i).Clear();
+                    return;
                 }
 
-                for (int b = 0; b < 6; b++)
+                _currentGain += 0.01f * (target - _currentGain);
+                int idx = (int)_pos;
+                float frac = (float)(_pos - idx);
+                float s0 = _clip[idx] * (1f / 32768f);
+                float s1 = _clip[idx + 1] * (1f / 32768f);
+                float s = s0 + (s1 - s0) * frac;
+                if (idx >= fadeStart)
                 {
-                    float exitAt = b * 0.34f;
-                    if (!_exitTriggered[b] && _elapsed >= exitAt)
-                    {
-                        _exitTriggered[b] = true;
-                        _exitPopEnv = 0.52f + 0.24f * NextRand01();
-                        _exitPopFreq = (140f + 22f * NextRand01()) * _pitch;
-                    }
-                    if (!_triggered[b] && _elapsed >= _landTimes[b])
-                    {
-                        _triggered[b] = true;
-                        _splatEnv = 0.85f + 0.15f * NextRand01();
-                        _thudFreq = (108f - b * 4f) * _pitch;
-                        _splatFreq = (320f + 180f * NextRand01()) * _pitch;
-                    }
+                    float remain = Math.Clamp((float)(lastIdx - _pos) / _fadeOutSamples, 0f, 1f);
+                    s *= remain;
                 }
-
-                if (_exitPopEnv > 0.002f)
-                {
-                    _exitPopFreq = MathF.Min(380f, _exitPopFreq + 1800f * dt);
-                    _exitPopPhase += _exitPopFreq * dt;
-                    if (_exitPopPhase > 1f) _exitPopPhase -= 1f;
-                    float wetPop = (MathF.Sin(_exitPopPhase * MathF.Tau) * 0.65f + (NextRand01() * 2f - 1f) * 0.35f) * _exitPopEnv * 0.44f;
-                    sample += wetPop;
-                    _exitPopEnv *= MathF.Exp(-48.0f * dt);
-                }
-
-                if (_splatEnv > 0.002f)
-                {
-                    _thudFreq = MathF.Max(38f, _thudFreq - 260f * dt);
-                    _thudPhase += _thudFreq * dt;
-                    if (_thudPhase > 1f) _thudPhase -= 1f;
-                    float thud = MathF.Sin(_thudPhase * MathF.Tau) * _splatEnv * 0.56f;
-
-                    float wn = NextRand01() * 2f - 1f;
-                    float fCut = 2f * MathF.Sin(MathF.PI * Math.Clamp(_splatFreq * (0.4f + 0.7f * _splatEnv), 160f, 3200f) / AnimalAudioSpec.SampleRate);
-                    float hp = wn - _svfLp - 0.42f * _svfBp;
-                    _svfBp += fCut * hp;
-                    _svfLp += fCut * _svfBp;
-
-                    sample += thud + _svfBp * (_splatEnv * 0.78f);
-                    _splatEnv *= MathF.Exp(-11.5f * dt);
-                }
-
-                float outVal = MathF.Tanh(sample * vol * 0.92f);
-                buffer[i] = float.IsFinite(outVal) ? outVal : 0f;
+                float outSample = MathF.Tanh(s * _currentGain);
+                buffer[i] = float.IsFinite(outSample) ? outSample : 0f;
+                _pos += _rate;
             }
         }
     }
@@ -261,91 +251,42 @@ namespace TimeLightAnimalDung
     public sealed class AnimalFliesStream
 #endif
     {
-        private uint _rng;
+        // Real housefly field recording, mono 24 kHz. The seam is crossfaded offline.
+        // Load before audio callbacks and share one immutable copy across all piles.
+        private static readonly short[] Clip = ReadClip();
+        private int _pos;
         private volatile bool _paused;
-        private volatile float _volume = 1.0f;
-        private volatile float _ramp = 1.0f;
+        private volatile float _gain = 1f;
+        private float _current;
 
-        private float _p1;
-        private float _p2;
-        private float _p3;
-        private float _lfo1;
-        private float _lfo2;
-        private float _lfo3;
-        private float _svfLp;
-        private float _svfBp;
+        private static short[] ReadClip()
+        {
+            using var s = typeof(AnimalFliesStream).Assembly.GetManifestResourceStream("TimeLightAnimalDung.housefly.pcm");
+            var data = new short[checked((int)s.Length / 2)];
+            s.ReadExactly(System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()));
+            return data;
+        }
 
         public AnimalFliesStream(uint seed = 301u)
         {
-            _rng = seed == 0u ? 301u : seed;
-            _lfo1 = (seed % 17u) * 0.37f;
-            _lfo2 = (seed % 23u) * 0.41f;
-            _lfo3 = (seed % 29u) * 0.29f;
+            _pos = (int)((seed * 7919u) % (uint)Clip.Length);
         }
 
         public void SetState(bool paused, float volume, float ramp)
         {
             _paused = paused;
-            _volume = Math.Clamp(volume, 0f, 2f);
-            _ramp = Math.Clamp(ramp, 0f, 1f);
-        }
-
-        private float NextRand01()
-        {
-            uint x = _rng;
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            _rng = x == 0u ? 301u : x;
-            return (_rng & 0x00FFFFFFu) / (float)0x01000000u;
-        }
-
-        private static float InsectHarmonic(float phase)
-        {
-            float w = phase * MathF.Tau;
-            return MathF.Sin(w) * 0.50f
-                 + MathF.Sin(w * 2f) * 0.34f
-                 + MathF.Sin(w * 3f) * 0.22f
-                 + MathF.Sin(w * 5f) * 0.14f;
+            _gain = Math.Clamp(volume, 0f, 2f) * Math.Clamp(ramp, 0f, 1f);
         }
 
         public void Read(Span<float> buffer)
         {
-            const float dt = 1.0f / AnimalAudioSpec.SampleRate;
-            if (_paused || _volume <= 0.001f || _ramp <= 0.01f)
-            {
-                buffer.Clear();
-                return;
-            }
-
-            float gain = _volume * _ramp * 0.34f;
+            if (_paused) { buffer.Clear(); _current = 0f; return; }
+            float target = _gain;
             for (int i = 0; i < buffer.Length; i++)
             {
-                _lfo1 += 1.45f * dt;
-                _lfo2 += 1.95f * dt;
-                _lfo3 += 2.65f * dt;
-
-                float a1 = 0.28f + 0.72f * MathF.Pow(0.5f + 0.5f * MathF.Sin(_lfo1 * MathF.Tau), 2.0f);
-                float a2 = 0.22f + 0.78f * MathF.Pow(0.5f + 0.5f * MathF.Sin(_lfo2 * MathF.Tau), 2.2f);
-                float a3 = 0.20f + 0.80f * MathF.Pow(0.5f + 0.5f * MathF.Sin(_lfo3 * MathF.Tau), 2.4f);
-
-                _p1 += (156f + 16f * MathF.Sin(_lfo1 * 4.3f)) * dt;
-                _p2 += (184f + 22f * MathF.Sin(_lfo2 * 5.1f)) * dt;
-                _p3 += (218f + 26f * MathF.Cos(_lfo3 * 3.7f)) * dt;
-                if (_p1 > 1f) _p1 -= 1f;
-                if (_p2 > 1f) _p2 -= 1f;
-                if (_p3 > 1f) _p3 -= 1f;
-
-                float buzz = InsectHarmonic(_p1) * a1 + InsectHarmonic(_p2) * a2 + InsectHarmonic(_p3) * a3;
-                buzz += (NextRand01() * 2f - 1f) * 0.06f;
-
-                float fCut = 2f * MathF.Sin(MathF.PI * 1050f / AnimalAudioSpec.SampleRate);
-                float hp = buzz - _svfLp - 0.45f * _svfBp;
-                _svfBp += fCut * hp;
-                _svfLp += fCut * _svfBp;
-
-                float s = MathF.Tanh((_svfBp * 0.78f + buzz * 0.14f) * gain);
-                buffer[i] = float.IsFinite(s) ? s : 0f;
+                _current += .0025f * (target - _current);
+                buffer[i] = Math.Clamp(Clip[_pos] * (_current / 32768f), -1f, 1f);
+                if (++_pos == Clip.Length) _pos = 0;
             }
         }
     }

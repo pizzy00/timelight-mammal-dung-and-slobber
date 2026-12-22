@@ -4,6 +4,6 @@
   "apiVersion": 4,
   "entry": "TimeLightAnimalDung.AnimalDungEntry",
   "assemblies": ["TimeLightAnimalDung.dll"],
-  "version": "1.0.2",
-  "gameVersion": ">=0.26.0 <0.30.0"
+  "version": "1.0.5",
+  "gameVersion": ">=0.26.0 <0.44.0"
 }

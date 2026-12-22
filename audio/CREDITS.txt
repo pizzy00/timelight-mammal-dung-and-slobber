@@ -1,0 +1,32 @@
+housefly.pcm
+Fly buzzing, cognito perceptu, Freesound 721120, CC0 1.0
+https://freesound.org/people/cognito%20perceptu/sounds/721120/
+https://creativecommons.org/publicdomain/zero/1.0/
+The public HQ preview was filtered, mixed to mono, normalized and crossfaded
+at the loop. Signed 16-bit little-endian PCM at 24000 samples per second.
+
+dung_cow_0.pcm, dung_cow_1.pcm, dung_drop_0.pcm, dung_drop_1.pcm,
+dung_drop_2.pcm, dung_dog_0.pcm, dung_goat_0.pcm
+Species-matched, EQ-warmed, softly peak-tamed, and normalized mono 24000 Hz
+signed 16-bit little-endian PCM sequences built exclusively from CC0 1.0
+Freesound field and foley recordings (real cow manure dropping recording
+trimmed before 5.88s with zero cowbell, plus heavy earth/wet organic foley
+and dirt pellet impacts; zero synthetic FM tones, zero toilet reverb):
+- zAlp_14_Kuh_scheisst.wav (real cow manure in Swiss Alp barn), quastian,
+  Freesound 486695, CC0 1.0
+  https://freesound.org/people/quastian/sounds/486695/
+- Heavy, wet impact.wav, puppetmaster685719, Freesound 626405, CC0 1.0
+  https://freesound.org/people/puppetmaster685719/sounds/626405/
+- squishy_splat.wav, reg7783, Freesound 134710, CC0 1.0
+  https://freesound.org/people/reg7783/sounds/134710/
+- Mud_1.wav, lzmraul, Freesound 389460, CC0 1.0
+  https://freesound.org/people/lzmraul/sounds/389460/
+- Stirring Mud in Bucket by Hand - Foley.wav, tothrec2, Freesound 596549, CC0 1.0
+  https://freesound.org/people/tothrec2/sounds/596549/
+- Squishy guts 01.wav, thepodcastdoctor, Freesound 487546, CC0 1.0
+  https://freesound.org/people/thepodcastdoctor/sounds/487546/
+- Squish impact, Bertsz, Freesound 500912, CC0 1.0
+  https://freesound.org/people/Bertsz/sounds/500912/
+- Single Rock hit dirt 2.wav, worthahep88, Freesound 319229, CC0 1.0
+  https://freesound.org/people/worthahep88/sounds/319229/
+All licensed under https://creativecommons.org/publicdomain/zero/1.0/

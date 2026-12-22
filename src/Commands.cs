@@ -12,7 +12,7 @@ namespace TimeLightAnimalDung
     public static class Commands
     {
         public const string CommandName = "animal";
-        public const string Usage = "animal [status|on|off|sweat [on|off]|dump [all|diet|on|off|clear]|diet [auto|straw|green|meat|foul|ochre|bloodrum|ash|gohan]|species <garru|bonedog|bull|goat|gorillo|landbat> <on|off>|sfx [on|off]|preset <natural|subtle|heavy|cinematic>|set <key> <val>|recaudio <wav|stop>|reset|save|reload|help]";
+        public const string Usage = "animal [status|on|off|sweat [on|off]|dump [all|diet|on|off|clear]|diet [auto|straw|green|meat|foul|ochre|bloodrum|ash|gohan]|species <garru|bonedog|bull|goat|gorillo|landbat> <on|off>|sfx [on|off]|dumpsfx [on|off]|preset <natural|subtle|heavy|cinematic>|set <key> <val>|recaudio <wav|stop>|reset|save|reload|help]";
         public const string Help = "TimeLight Mammal Dung and Slobber: multi-mammal slobber, muscle sweat, species-shaped dung with Kenshi food diet colors and flies, and live 3D procedural SFX.";
 
         public static void Register(ModContext context)
@@ -153,6 +153,15 @@ namespace TimeLightAnimalDung
                         Commit(cfg);
                         return (true, "animal sfx=" + (cfg.SoundEffectsEnabled ? "ON" : "OFF"));
 
+                    case "dumpsfx":
+                        if (args.Count < 2)
+                            return (true, "animal dumpsfx=" + (cfg.DungSoundEnabled ? "ON" : "OFF"));
+                        if (!TryBool(args[1], out bool dSfxVal))
+                            return (false, "usage: animal dumpsfx [on|off]");
+                        cfg.DungSoundEnabled = dSfxVal;
+                        Commit(cfg);
+                        return (true, "animal dumpsfx=" + (cfg.DungSoundEnabled ? "ON" : "OFF"));
+
                     case "recaudio":
                         if (args.Count < 2)
                             return (false, "usage: animal recaudio <wav_path|stop>");
@@ -193,6 +202,7 @@ namespace TimeLightAnimalDung
                         cfg.DietColorsEnabled = true;
                         cfg.DietColorVariety = 1.0f;
                         cfg.ForcedDiet = "auto";
+                        cfg.DungSoundEnabled = false;
                         Commit(cfg);
                         return (true, "animal reset to natural");
 
@@ -306,6 +316,12 @@ namespace TimeLightAnimalDung
                 case "soundvolume":
                     if (!TryFloat(rawVal, out float sVol)) { msg = "invalid float: " + rawVal; return false; }
                     cfg.SoundVolume = sVol; msg = "animal soundVolume=" + sVol.ToString("0.00", CultureInfo.InvariantCulture); return true;
+                case "dumpsfx":
+                case "dumpsound":
+                case "dungsound":
+                case "dungsoundenabled":
+                    if (!TryBool(rawVal, out bool dsVal)) { msg = "invalid bool: " + rawVal; return false; }
+                    cfg.DungSoundEnabled = dsVal; msg = "animal dungSoundEnabled=" + dsVal; return true;
                 default:
                     msg = "unknown key: " + rawKey;
                     return false;
