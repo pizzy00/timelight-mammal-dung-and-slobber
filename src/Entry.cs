@@ -11,6 +11,7 @@ namespace TimeLightAnimalDung
     {
         public void Initialize(ModContext context)
         {
+            if (context == null) return;
             Log.Bind(context.Id);
 
             try
@@ -47,8 +48,8 @@ namespace TimeLightAnimalDung
             }
             catch (Exception e)
             {
-                Log.Error("runtime init failed: " + e.Message);
-                throw;
+                Log.Error("warning: runtime init failed, disabling visual/audio hooks: " + e.Message);
+                return;
             }
 
             var cfg = AnimalDungConfig.Current;

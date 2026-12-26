@@ -1,7 +1,7 @@
 TimeLight Mammal Dung and Slobber [MeitouClient Only]
 ===================================================
 
-MeitouClient Only (Requires MeitouClient >= 0.26.0; does not run in stock Kenshi or RE_Kenshi).
+MeitouClient Only (Requires MeitouClient >=0.26.0, verified on official stable 0.52.0; open-ended gameVersion to survive future updates; does not run in stock Kenshi or RE_Kenshi).
 Stock Kenshi does not support C# code mods or custom Vulkan PostPass shaders.
 
 What It Does
